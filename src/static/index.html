@@ -13,6 +13,29 @@
     </header>
 
     <main>
+      <section id="teacher-access">
+        <h3>Teacher access</h3>
+        <form id="teacher-login-form">
+          <div class="form-group">
+            <label for="teacher-username">Username:</label>
+            <input id="teacher-username" name="username" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="teacher-password">Password:</label>
+            <input
+              id="teacher-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button type="submit">Log in</button>
+        </form>
+        <button id="teacher-logout" type="button" class="hidden">Log out</button>
+        <p id="teacher-access-status" role="status">Sign in to unregister participants.</p>
+      </section>
+
       <section id="activities-container">
         <h3>Available Activities</h3>
         <div id="activities-list">

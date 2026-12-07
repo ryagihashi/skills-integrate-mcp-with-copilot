@@ -149,6 +149,10 @@ section h3 {
   font-size: 16px;
 }
 
+#teacher-access-status {
+  margin-top: 12px;
+}
+
 button {
   background-color: #1a237e;
   color: white;

@@ -5,14 +5,22 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+import hashlib
+import hmac
 import os
 from pathlib import Path
 
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
+
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
+
+teacher_security = HTTPBasic(auto_error=False)
+teacher_username = os.getenv("TEACHER_USERNAME")
+teacher_password_hash = os.getenv("TEACHER_PASSWORD_HASH")
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
@@ -78,6 +86,57 @@ activities = {
 }
 
 
+def require_teacher(
+    credentials: HTTPBasicCredentials | None = Depends(teacher_security),
+) -> None:
+    """Verify configured teacher credentials for administrative operations."""
+    if not teacher_username or not teacher_password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Teacher authentication is not configured",
+        )
+
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Teacher authentication required",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    try:
+        algorithm, rounds_text, salt_hex, digest_hex = teacher_password_hash.split("$")
+        rounds = int(rounds_text)
+        salt = bytes.fromhex(salt_hex)
+        expected_digest = bytes.fromhex(digest_hex)
+        if (
+            algorithm != "pbkdf2_sha256"
+            or rounds < 100_000
+            or rounds > 2_000_000
+            or len(salt) < 16
+            or len(expected_digest) != hashlib.sha256().digest_size
+        ):
+            raise ValueError("Invalid teacher password hash configuration")
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Teacher authentication is misconfigured",
+        ) from error
+
+    actual_digest = hashlib.pbkdf2_hmac(
+        "sha256", credentials.password.encode(), salt, rounds
+    )
+    username_matches = hmac.compare_digest(
+        credentials.username.encode(), teacher_username.encode()
+    )
+    password_matches = hmac.compare_digest(actual_digest, expected_digest)
+    if not username_matches or not password_matches:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid teacher credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+
 @app.get("/")
 def root():
     return RedirectResponse(url="/static/index.html")
@@ -86,6 +145,12 @@ def root():
 @app.get("/activities")
 def get_activities():
     return activities
+
+
+@app.post("/auth/teacher")
+def authenticate_teacher(_: None = Depends(require_teacher)):
+    """Validate teacher credentials before enabling administrative UI actions."""
+    return {"message": "Teacher authenticated"}
 
 
 @app.post("/activities/{activity_name}/signup")
@@ -111,7 +176,11 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(
+    activity_name: str,
+    email: str,
+    _: None = Depends(require_teacher),
+):
     """Unregister a student from an activity"""
     # Validate activity exists
     if activity_name not in activities:

@@ -3,6 +3,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const teacherLoginForm = document.getElementById("teacher-login-form");
+  const teacherLogoutButton = document.getElementById("teacher-logout");
+  const teacherAccessStatus = document.getElementById("teacher-access-status");
+  let teacherAuthorization = null;
+
+  function setTeacherAccess(isAuthenticated) {
+    teacherLoginForm.classList.toggle("hidden", isAuthenticated);
+    teacherLogoutButton.classList.toggle("hidden", !isAuthenticated);
+    teacherAccessStatus.textContent = isAuthenticated
+      ? "Signed in as a teacher. Participant removal is enabled."
+      : "Sign in to unregister participants.";
+    fetchActivities();
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +25,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML =
+        '<option value="">-- Select an activity --</option>';
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -30,7 +45,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${
+                        teacherAuthorization
+                          ? `<button class="delete-btn" data-activity="${name}" data-email="${email}" aria-label="Unregister ${email}">Remove</button>`
+                          : ""
+                      }</li>`
                   )
                   .join("")}
               </ul>
@@ -80,6 +99,9 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: {
+            Authorization: teacherAuthorization,
+          },
         }
       );
 
@@ -92,6 +114,10 @@ document.addEventListener("DOMContentLoaded", () => {
         // Refresh activities list to show updated participants
         fetchActivities();
       } else {
+        if (response.status === 401) {
+          teacherAuthorization = null;
+          setTeacherAccess(false);
+        }
         messageDiv.textContent = result.detail || "An error occurred";
         messageDiv.className = "error";
       }
@@ -109,6 +135,48 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Error unregistering:", error);
     }
   }
+
+  teacherLoginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const username = document.getElementById("teacher-username").value;
+    const password = document.getElementById("teacher-password").value;
+    const credentials = new TextEncoder().encode(`${username}:${password}`);
+    const encodedCredentials = btoa(String.fromCharCode(...credentials));
+    const authorization = `Basic ${encodedCredentials}`;
+
+    try {
+      const response = await fetch("/auth/teacher", {
+        method: "POST",
+        headers: { Authorization: authorization },
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        messageDiv.textContent = result.detail || "Unable to log in";
+        messageDiv.className = "error";
+        messageDiv.classList.remove("hidden");
+        return;
+      }
+
+      teacherAuthorization = authorization;
+      teacherLoginForm.reset();
+      messageDiv.textContent = result.message;
+      messageDiv.className = "success";
+      messageDiv.classList.remove("hidden");
+      setTeacherAccess(true);
+    } catch (error) {
+      messageDiv.textContent = "Failed to log in. Please try again.";
+      messageDiv.className = "error";
+      messageDiv.classList.remove("hidden");
+      console.error("Error logging in:", error);
+    }
+  });
+
+  teacherLogoutButton.addEventListener("click", () => {
+    teacherAuthorization = null;
+    setTeacherAccess(false);
+  });
 
   // Handle form submission
   signupForm.addEventListener("submit", async (event) => {
